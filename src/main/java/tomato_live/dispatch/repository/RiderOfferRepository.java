@@ -1,6 +1,11 @@
 package tomato_live.dispatch.repository;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import tomato_live.dispatch.entity.OfferStatus;
 import tomato_live.dispatch.entity.RiderOffer;
 
 import java.util.List;
@@ -12,11 +17,13 @@ public interface RiderOfferRepository
 
     List<RiderOffer> findByRiderIdAndStatus(
             UUID riderId,
-            tomato_live.dispatch.entity.OfferStatus status
+            OfferStatus status
     );
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM RiderOffer o WHERE o.id = :id AND o.riderId = :riderId")
     Optional<RiderOffer> findByIdAndRiderId(
-            UUID id,
-            UUID riderId
+            @Param("id") UUID id,
+            @Param("riderId") UUID riderId
     );
 }

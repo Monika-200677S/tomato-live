@@ -5,6 +5,7 @@ import org.springframework.transaction.annotation.Transactional;
 import tomato_live.order.entity.CustomerOrder;
 import tomato_live.order.entity.OrderStatus;
 import tomato_live.order.repository.OrderRepository;
+import tomato_live.dispatch.service.DispatchService;
 
 import java.util.List;
 import java.util.UUID;
@@ -13,9 +14,13 @@ import java.util.UUID;
 public class OrderService {
 
     private final OrderRepository orderRepository;
+    private final DispatchService dispatchService;
 
-    public OrderService(OrderRepository orderRepository) {
+    public OrderService(
+            OrderRepository orderRepository,
+            DispatchService dispatchService) {
         this.orderRepository = orderRepository;
+        this.dispatchService = dispatchService;
     }
 
     @Transactional
@@ -80,7 +85,23 @@ public class OrderService {
                     "Invalid order status transition");
         }
 
-        order.setStatus(newStatus);
+        if (newStatus == OrderStatus.READY) {
+            if (order.getRestaurantLat() == null
+                    || order.getRestaurantLng() == null) {
+                throw new IllegalStateException(
+                        "Restaurant location is missing");
+            }
+
+            order.setStatus(OrderStatus.READY);
+
+            dispatchService.dispatchToNearestRider(
+                    order.getId(),
+                    order.getRestaurantLat(),
+                    order.getRestaurantLng()
+            );
+        } else {
+            order.setStatus(newStatus);
+        }
 
         return orderRepository.save(order);
     }

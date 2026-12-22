@@ -1,7 +1,8 @@
-
 package tomato_live.dispatch.service;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tomato_live.dispatch.entity.RiderOffer;
 import tomato_live.rider.entity.Rider;
 import tomato_live.rider.repository.RiderRepository;
 
@@ -13,27 +14,56 @@ import java.util.UUID;
 public class DispatchService {
 
     private final RiderRepository riderRepository;
+    private final RiderOfferService riderOfferService;
 
-    public DispatchService(RiderRepository riderRepository) {
+    public DispatchService(
+            RiderRepository riderRepository,
+            RiderOfferService riderOfferService) {
         this.riderRepository = riderRepository;
+        this.riderOfferService = riderOfferService;
     }
 
     public String getDispatchStatus() {
         return "Dispatch service is running";
     }
 
-    public Rider findNearestRider(double latitude, double longitude) {
+    @Transactional
+    public RiderOffer dispatchToNearestRider(
+            UUID orderId,
+            double latitude,
+            double longitude) {
+
+        Rider rider = findNearestRider(latitude, longitude);
+
+        if (rider == null) {
+            throw new IllegalStateException(
+                    "No available rider found");
+        }
+
+        return riderOfferService.createOffer(
+                orderId,
+                rider.getId()
+        );
+    }
+
+    public Rider findNearestRider(
+            double latitude,
+            double longitude) {
 
         Instant activeSince = Instant.now().minusSeconds(60);
 
         return riderRepository.findAll()
                 .stream()
-                .filter(rider -> rider.isAvailable())
-                .filter(rider -> rider.getActiveOrders() < rider.getCapacity())
-                .filter(rider -> rider.getLatitude() != null
-                        && rider.getLongitude() != null)
-                .filter(rider -> rider.getLastLocationUpdate() != null
-                        && rider.getLastLocationUpdate().isAfter(activeSince))
+                .filter(Rider::isAvailable)
+                .filter(rider ->
+                        rider.getActiveOrders() < rider.getCapacity())
+                .filter(rider ->
+                        rider.getLatitude() != null
+                                && rider.getLongitude() != null)
+                .filter(rider ->
+                        rider.getLastLocationUpdate() != null
+                                && rider.getLastLocationUpdate()
+                                .isAfter(activeSince))
                 .min(Comparator.comparingDouble(rider ->
                         calculateDistance(
                                 latitude,
