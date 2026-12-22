@@ -1,4 +1,3 @@
-
 package tomato_live.order.entity;
 
 import jakarta.persistence.*;
@@ -13,6 +12,9 @@ public class CustomerOrder {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
+
+    @Version
+    private Long version;
 
     @Column(nullable = false)
     private String customerId;
@@ -33,10 +35,8 @@ public class CustomerOrder {
     private BigDecimal totalAmount;
 
     private String deliveryAddress;
-
     private Double customerLat;
     private Double customerLng;
-
     private Double restaurantLat;
     private Double restaurantLng;
 
@@ -46,8 +46,7 @@ public class CustomerOrder {
     @Column(nullable = false)
     private Instant updatedAt;
 
-    public CustomerOrder() {
-    }
+    public CustomerOrder() {}
 
     @PrePersist
     protected void onCreate() {
@@ -61,103 +60,42 @@ public class CustomerOrder {
         updatedAt = Instant.now();
     }
 
-    public UUID getId() {
-        return id;
-    }
+    public UUID getId() { return id; }
+    public Long getVersion() { return version; }
 
-    public String getIdempotencyKey() {
-        return idempotencyKey;
-    }
+    public String getIdempotencyKey() { return idempotencyKey; }
+    public void setIdempotencyKey(String value) { this.idempotencyKey = value; }
 
-    public void setIdempotencyKey(String idempotencyKey) {
-        this.idempotencyKey = idempotencyKey;
-    }
+    public String getCustomerId() { return customerId; }
+    public void setCustomerId(String value) { this.customerId = value; }
 
-    public String getCustomerId() {
-        return customerId;
-    }
+    public String getRestaurantId() { return restaurantId; }
+    public void setRestaurantId(String value) { this.restaurantId = value; }
 
-    public void setCustomerId(String customerId) {
-        this.customerId = customerId;
-    }
+    public String getRiderId() { return riderId; }
+    public void setRiderId(String value) { this.riderId = value; }
 
-    public String getRestaurantId() {
-        return restaurantId;
-    }
+    public OrderStatus getStatus() { return status; }
+    public void setStatus(OrderStatus value) { this.status = value; }
 
-    public void setRestaurantId(String restaurantId) {
-        this.restaurantId = restaurantId;
-    }
+    public BigDecimal getTotalAmount() { return totalAmount; }
+    public void setTotalAmount(BigDecimal value) { this.totalAmount = value; }
 
-    public String getRiderId() {
-        return riderId;
-    }
+    public String getDeliveryAddress() { return deliveryAddress; }
+    public void setDeliveryAddress(String value) { this.deliveryAddress = value; }
 
-    public void setRiderId(String riderId) {
-        this.riderId = riderId;
-    }
+    public Double getCustomerLat() { return customerLat; }
+    public void setCustomerLat(Double value) { this.customerLat = value; }
 
-    public OrderStatus getStatus() {
-        return status;
-    }
+    public Double getCustomerLng() { return customerLng; }
+    public void setCustomerLng(Double value) { this.customerLng = value; }
 
-    public void setStatus(OrderStatus status) {
-        this.status = status;
-    }
+    public Double getRestaurantLat() { return restaurantLat; }
+    public void setRestaurantLat(Double value) { this.restaurantLat = value; }
 
-    public BigDecimal getTotalAmount() {
-        return totalAmount;
-    }
+    public Double getRestaurantLng() { return restaurantLng; }
+    public void setRestaurantLng(Double value) { this.restaurantLng = value; }
 
-    public void setTotalAmount(BigDecimal totalAmount) {
-        this.totalAmount = totalAmount;
-    }
-
-    public String getDeliveryAddress() {
-        return deliveryAddress;
-    }
-
-    public void setDeliveryAddress(String deliveryAddress) {
-        this.deliveryAddress = deliveryAddress;
-    }
-
-    public Double getCustomerLat() {
-        return customerLat;
-    }
-
-    public void setCustomerLat(Double customerLat) {
-        this.customerLat = customerLat;
-    }
-
-    public Double getCustomerLng() {
-        return customerLng;
-    }
-
-    public void setCustomerLng(Double customerLng) {
-        this.customerLng = customerLng;
-    }
-
-    public Double getRestaurantLat() {
-        return restaurantLat;
-    }
-
-    public void setRestaurantLat(Double restaurantLat) {
-        this.restaurantLat = restaurantLat;
-    }
-
-    public Double getRestaurantLng() {
-        return restaurantLng;
-    }
-
-    public void setRestaurantLng(Double restaurantLng) {
-        this.restaurantLng = restaurantLng;
-    }
-
-    public Instant getCreatedAt() {
-        return createdAt;
-    }
-
-    public Instant getUpdatedAt() {
-        return updatedAt;
-    }
+    public Instant getCreatedAt() { return createdAt; }
+    public Instant getUpdatedAt() { return updatedAt; }
 }
