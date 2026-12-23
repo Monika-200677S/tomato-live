@@ -1,11 +1,9 @@
-
 package tomato_live.tracking.controller;
 
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
-import tomato_live.order.entity.CustomerOrder;
-import tomato_live.order.service.OrderService;
-import tomato_live.rider.entity.Rider;
-import tomato_live.rider.repository.RiderRepository;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import tomato_live.tracking.service.TrackingService;
 
 import java.util.UUID;
 
@@ -13,45 +11,17 @@ import java.util.UUID;
 @RequestMapping("/api/orders")
 public class TrackingController {
 
-    private final OrderService orderService;
-    private final RiderRepository riderRepository;
+    private final TrackingService trackingService;
 
-    public TrackingController(
-            OrderService orderService,
-            RiderRepository riderRepository) {
-        this.orderService = orderService;
-        this.riderRepository = riderRepository;
+    public TrackingController(TrackingService trackingService) {
+        this.trackingService = trackingService;
     }
 
-    @GetMapping("/{id}/track")
-    public TrackingResponse trackOrder(@PathVariable UUID id) {
-
-        CustomerOrder order = orderService.getOrderById(id);
-
-        Rider rider = null;
-
-        if (order.getRiderId() != null) {
-            rider = riderRepository.findById(
-                    UUID.fromString(order.getRiderId())
-            ).orElse(null);
-        }
-
-        return new TrackingResponse(
-                order.getId(),
-                order.getStatus().name(),
-                order.getRiderId(),
-                rider != null ? rider.getLatitude() : null,
-                rider != null ? rider.getLongitude() : null,
-                rider != null ? rider.getLastLocationUpdate() : null
-        );
+    @GetMapping(
+            value = "/{id}/track",
+            produces = MediaType.TEXT_EVENT_STREAM_VALUE
+    )
+    public SseEmitter trackOrder(@PathVariable UUID id) {
+        return trackingService.subscribe(id);
     }
-
-    public record TrackingResponse(
-            UUID orderId,
-            String status,
-            String riderId,
-            Double riderLatitude,
-            Double riderLongitude,
-            java.time.Instant lastLocationUpdate
-    ) {}
 }

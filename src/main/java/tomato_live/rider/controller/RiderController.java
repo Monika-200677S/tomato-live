@@ -6,6 +6,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import tomato_live.rider.entity.Rider;
 import tomato_live.rider.repository.RiderRepository;
+import tomato_live.tracking.service.TrackingService;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -15,9 +16,13 @@ import java.util.UUID;
 public class RiderController {
 
     private final RiderRepository riderRepository;
+    private final TrackingService trackingService;
 
-    public RiderController(RiderRepository riderRepository) {
+    public RiderController(
+            RiderRepository riderRepository,
+            TrackingService trackingService) {
         this.riderRepository = riderRepository;
+        this.trackingService = trackingService;
     }
 
     @PostMapping
@@ -49,7 +54,11 @@ public class RiderController {
         rider.setLongitude(request.longitude());
         rider.setLastLocationUpdate(Instant.now());
 
-        return riderRepository.save(rider);
+        Rider savedRider = riderRepository.save(rider);
+
+        trackingService.publishRiderLocationUpdate(id);
+
+        return savedRider;
     }
 
     public record LocationRequest(

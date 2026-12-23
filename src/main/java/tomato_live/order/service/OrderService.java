@@ -1,3 +1,4 @@
+
 package tomato_live.order.service;
 
 import org.springframework.stereotype.Service;
@@ -6,6 +7,7 @@ import tomato_live.order.entity.CustomerOrder;
 import tomato_live.order.entity.OrderStatus;
 import tomato_live.order.repository.OrderRepository;
 import tomato_live.dispatch.service.DispatchService;
+import tomato_live.tracking.service.TrackingService;
 
 import java.util.List;
 import java.util.UUID;
@@ -15,12 +17,15 @@ public class OrderService {
 
     private final OrderRepository orderRepository;
     private final DispatchService dispatchService;
+    private final TrackingService trackingService;
 
     public OrderService(
             OrderRepository orderRepository,
-            DispatchService dispatchService) {
+            DispatchService dispatchService,
+            TrackingService trackingService) {
         this.orderRepository = orderRepository;
         this.dispatchService = dispatchService;
+        this.trackingService = trackingService;
     }
 
     @Transactional
@@ -85,6 +90,8 @@ public class OrderService {
                     "Invalid order status transition");
         }
 
+        order.setStatus(newStatus);
+
         if (newStatus == OrderStatus.READY) {
             if (order.getRestaurantLat() == null
                     || order.getRestaurantLng() == null) {
@@ -92,17 +99,17 @@ public class OrderService {
                         "Restaurant location is missing");
             }
 
-            order.setStatus(OrderStatus.READY);
-
             dispatchService.dispatchToNearestRider(
                     order.getId(),
                     order.getRestaurantLat(),
                     order.getRestaurantLng()
             );
-        } else {
-            order.setStatus(newStatus);
         }
 
-        return orderRepository.save(order);
+        CustomerOrder savedOrder = orderRepository.save(order);
+
+        trackingService.publishOrderUpdate(id);
+
+        return savedOrder;
     }
 }
