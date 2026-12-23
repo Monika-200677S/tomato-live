@@ -51,6 +51,7 @@ public class SecurityConfig {
 
                 .authorizeHttpRequests(auth -> auth
 
+                        // Public endpoints
                         .requestMatchers(
                                 "/api/auth/register",
                                 "/api/auth/login",
@@ -59,10 +60,58 @@ public class SecurityConfig {
                                 "/v3/api-docs/**"
                         ).permitAll()
 
-                        .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers(
+                                HttpMethod.OPTIONS, "/**"
+                        ).permitAll()
 
-                        .requestMatchers(HttpMethod.GET, "/api/orders/*/track").authenticated()
+                        // Payment webhook uses its own HMAC signature
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/payments/webhook"
+                        ).permitAll()
 
+                        // Customer operations
+                        .requestMatchers(
+                                HttpMethod.POST, "/api/orders"
+                        ).hasAnyRole("CUSTOMER", "ADMIN")
+
+                        // Restaurant updates order status
+                        .requestMatchers(
+                                HttpMethod.POST, "/api/orders/*/status"
+                        ).hasAnyRole("RESTAURANT", "ADMIN")
+
+                        // Rider location updates
+                        .requestMatchers(
+                                HttpMethod.POST, "/api/riders/*/location"
+                        ).hasAnyRole("RIDER", "ADMIN")
+
+                        // Rider offers and acceptance
+                        .requestMatchers(
+                                "/api/riders/*/offers",
+                                "/api/riders/*/offers/*/accept"
+                        ).hasAnyRole("RIDER", "ADMIN")
+
+                        // Customer support
+                        .requestMatchers(
+                                "/api/support/**"
+                        ).hasAnyRole("CUSTOMER", "ADMIN")
+
+                        // Order tracking
+                        .requestMatchers(
+                                HttpMethod.GET, "/api/orders/*/track"
+                        ).hasAnyRole(
+                                "CUSTOMER", "RIDER", "ADMIN"
+                        )
+
+                        // Read order details
+                        .requestMatchers(
+                                HttpMethod.GET, "/api/orders/**"
+                        ).hasAnyRole(
+                                "CUSTOMER", "RESTAURANT",
+                                "RIDER", "ADMIN"
+                        )
+
+                        // All remaining APIs require authentication
                         .anyRequest().authenticated()
                 )
 
