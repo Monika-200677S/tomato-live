@@ -44,7 +44,7 @@ public class RiderOfferService {
             throw new IllegalStateException("Order is not ready");
         }
 
-        Rider rider = riderRepository.findById(riderId)
+        Rider rider = riderRepository.findByIdForUpdate(riderId)
                 .orElseThrow(() -> new IllegalArgumentException("Rider not found"));
 
         if (!rider.isAvailable()
@@ -84,7 +84,7 @@ public class RiderOfferService {
             return offerRepository.save(offer);
         }
 
-        Rider rider = riderRepository.findById(riderId)
+        Rider rider = riderRepository.findByIdForUpdate(riderId)
                 .orElseThrow(() -> new IllegalArgumentException("Rider not found"));
 
         if (!rider.isAvailable()
