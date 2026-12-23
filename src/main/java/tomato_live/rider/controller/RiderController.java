@@ -2,6 +2,7 @@
 package tomato_live.rider.controller;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import tomato_live.rider.entity.Rider;
 import tomato_live.rider.repository.RiderRepository;
@@ -27,12 +28,22 @@ public class RiderController {
     }
 
     @PostMapping("/{id}/location")
+    @Transactional
     public Rider updateLocation(
             @PathVariable UUID id,
             @RequestBody LocationRequest request) {
 
-        Rider rider = riderRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Rider not found"));
+        if (request.latitude() < -90 || request.latitude() > 90) {
+            throw new IllegalArgumentException("Invalid latitude");
+        }
+
+        if (request.longitude() < -180 || request.longitude() > 180) {
+            throw new IllegalArgumentException("Invalid longitude");
+        }
+
+        Rider rider = riderRepository.findByIdForUpdate(id)
+                .orElseThrow(() ->
+                        new RuntimeException("Rider not found"));
 
         rider.setLatitude(request.latitude());
         rider.setLongitude(request.longitude());
@@ -41,5 +52,8 @@ public class RiderController {
         return riderRepository.save(rider);
     }
 
-    public record LocationRequest(double latitude, double longitude) {}
+    public record LocationRequest(
+            double latitude,
+            double longitude
+    ) {}
 }

@@ -3,24 +3,30 @@ package tomato_live.dispatch.service;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tomato_live.dispatch.entity.RiderOffer;
+import tomato_live.dispatch.repository.RiderOfferRepository;
 import tomato_live.rider.entity.Rider;
 import tomato_live.rider.repository.RiderRepository;
 
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 public class DispatchService {
 
     private final RiderRepository riderRepository;
     private final RiderOfferService riderOfferService;
+    private final RiderOfferRepository offerRepository;
 
     public DispatchService(
             RiderRepository riderRepository,
-            RiderOfferService riderOfferService) {
+            RiderOfferService riderOfferService,
+            RiderOfferRepository offerRepository) {
         this.riderRepository = riderRepository;
         this.riderOfferService = riderOfferService;
+        this.offerRepository = offerRepository;
     }
 
     public String getDispatchStatus() {
@@ -33,11 +39,21 @@ public class DispatchService {
             double latitude,
             double longitude) {
 
-        Rider rider = findNearestRider(latitude, longitude);
+        Set<UUID> previouslyOfferedRiders =
+                offerRepository.findByOrderId(orderId)
+                        .stream()
+                        .map(RiderOffer::getRiderId)
+                        .collect(Collectors.toSet());
+
+        Rider rider = findNearestRider(
+                latitude,
+                longitude,
+                previouslyOfferedRiders
+        );
 
         if (rider == null) {
             throw new IllegalStateException(
-                    "No available rider found");
+                    "No new available rider found");
         }
 
         return riderOfferService.createOffer(
@@ -49,6 +65,13 @@ public class DispatchService {
     public Rider findNearestRider(
             double latitude,
             double longitude) {
+        return findNearestRider(latitude, longitude, Set.of());
+    }
+
+    public Rider findNearestRider(
+            double latitude,
+            double longitude,
+            Set<UUID> excludedRiders) {
 
         Instant activeSince = Instant.now().minusSeconds(60);
 
@@ -57,6 +80,8 @@ public class DispatchService {
                 .filter(Rider::isAvailable)
                 .filter(rider ->
                         rider.getActiveOrders() < rider.getCapacity())
+                .filter(rider ->
+                        !excludedRiders.contains(rider.getId()))
                 .filter(rider ->
                         rider.getLatitude() != null
                                 && rider.getLongitude() != null)
