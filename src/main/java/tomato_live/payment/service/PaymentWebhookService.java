@@ -1,14 +1,18 @@
 package tomato_live.payment.service;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tomato_live.order.entity.CustomerOrder;
 import tomato_live.order.entity.OrderStatus;
 import tomato_live.order.repository.OrderRepository;
+import tomato_live.payment.entity.PaymentEvent;
+import tomato_live.payment.repository.PaymentEventRepository;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
@@ -19,30 +23,37 @@ import java.util.UUID;
 public class PaymentWebhookService {
 
     private final OrderRepository orderRepository;
+    private final PaymentEventRepository eventRepository;
     private final String webhookSecret;
 
     public PaymentWebhookService(
             OrderRepository orderRepository,
+            PaymentEventRepository eventRepository,
             @Value("${PAYMENT_WEBHOOK_SECRET:whsec_aiopen_r2_test}")
             String webhookSecret) {
         this.orderRepository = orderRepository;
+        this.eventRepository = eventRepository;
         this.webhookSecret = webhookSecret;
     }
 
     @Transactional
-    public void processWebhook(
+    public boolean processWebhook(
             String signatureHeader,
             String rawBody,
             UUID orderId,
             String eventId,
             String eventType,
-            java.math.BigDecimal amount) {
+            BigDecimal amount) {
+
+        verifySignature(signatureHeader, rawBody);
 
         if (!"payment.succeeded".equals(eventType)) {
             throw new IllegalArgumentException("Unsupported payment event");
         }
 
-        verifySignature(signatureHeader, rawBody);
+        if (eventRepository.existsById(eventId)) {
+            return false;
+        }
 
         CustomerOrder order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() ->
@@ -60,6 +71,10 @@ public class PaymentWebhookService {
 
         order.setStatus(OrderStatus.ACCEPTED);
         orderRepository.save(order);
+
+        eventRepository.saveAndFlush(new PaymentEvent(eventId));
+
+        return true;
     }
 
     private void verifySignature(
@@ -77,15 +92,10 @@ public class PaymentWebhookService {
         for (String part : signatureHeader.split(",")) {
             String[] pair = part.trim().split("=", 2);
 
-            if (pair.length != 2) {
-                continue;
-            }
+            if (pair.length != 2) continue;
 
-            if ("t".equals(pair[0])) {
-                timestamp = pair[1];
-            } else if ("v1".equals(pair[0])) {
-                receivedSignature = pair[1];
-            }
+            if ("t".equals(pair[0])) timestamp = pair[1];
+            if ("v1".equals(pair[0])) receivedSignature = pair[1];
         }
 
         if (timestamp == null || receivedSignature == null) {
@@ -97,31 +107,26 @@ public class PaymentWebhookService {
         try {
             timestampSeconds = Long.parseLong(timestamp);
         } catch (NumberFormatException exception) {
-            throw new IllegalArgumentException("Invalid signature timestamp");
+            throw new IllegalArgumentException("Invalid timestamp");
         }
 
-        long difference = Math.abs(
-                Instant.now().getEpochSecond() - timestampSeconds);
-
-        if (difference > 300) {
+        if (Math.abs(Instant.now().getEpochSecond() - timestampSeconds) > 300) {
             throw new IllegalArgumentException("Webhook timestamp expired");
         }
 
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
-            SecretKeySpec key = new SecretKeySpec(
+            mac.init(new SecretKeySpec(
                     webhookSecret.getBytes(StandardCharsets.UTF_8),
-                    "HmacSHA256");
+                    "HmacSHA256"));
 
-            mac.init(key);
+            String payload = timestamp + "." + rawBody;
 
-            String signedPayload = timestamp + "." + rawBody;
-
-            String expectedSignature = HexFormat.of().formatHex(
-                    mac.doFinal(signedPayload.getBytes(StandardCharsets.UTF_8)));
+            String expected = HexFormat.of().formatHex(
+                    mac.doFinal(payload.getBytes(StandardCharsets.UTF_8)));
 
             if (!MessageDigest.isEqual(
-                    expectedSignature.getBytes(StandardCharsets.UTF_8),
+                    expected.getBytes(StandardCharsets.UTF_8),
                     receivedSignature.getBytes(StandardCharsets.UTF_8))) {
                 throw new IllegalArgumentException("Invalid webhook signature");
             }
@@ -129,8 +134,7 @@ public class PaymentWebhookService {
         } catch (IllegalArgumentException exception) {
             throw exception;
         } catch (Exception exception) {
-            throw new IllegalStateException(
-                    "Could not verify payment signature", exception);
+            throw new IllegalStateException("Signature verification failed", exception);
         }
     }
 }

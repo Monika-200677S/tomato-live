@@ -52,7 +52,7 @@ public class PaymentWebhookController {
             UUID orderId = UUID.fromString(orderIdText);
             BigDecimal amount = new BigDecimal(amountNode.asText());
 
-            webhookService.processWebhook(
+            boolean processed = webhookService.processWebhook(
                     signature,
                     rawBody,
                     orderId,
@@ -61,11 +61,16 @@ public class PaymentWebhookController {
                     amount
             );
 
-            return ResponseEntity.ok("Webhook processed");
+            return ResponseEntity.ok(
+                    processed
+                            ? "Webhook processed"
+                            : "Duplicate webhook ignored"
+            );
 
         } catch (IllegalArgumentException exception) {
             return ResponseEntity.badRequest()
                     .body(exception.getMessage());
+
         } catch (Exception exception) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body("Webhook processing failed");
