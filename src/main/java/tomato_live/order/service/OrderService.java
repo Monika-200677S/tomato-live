@@ -30,26 +30,55 @@ public class OrderService {
 
     @Transactional
     public CustomerOrder createOrder(
-            CustomerOrder order, String idempotencyKey) {
+            CustomerOrder order,
+            String idempotencyKey,
+            String customerId) {
 
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new IllegalArgumentException(
                     "Idempotency-Key header is required");
         }
 
+        if (customerId == null || customerId.isBlank()) {
+            throw new IllegalArgumentException("Customer identity is required");
+        }
+
         var existingOrder =
                 orderRepository.findByIdempotencyKey(idempotencyKey);
 
         if (existingOrder.isPresent()) {
-            return existingOrder.get();
+            CustomerOrder existing = existingOrder.get();
+
+            if (!customerId.equals(existing.getCustomerId())) {
+                throw new IllegalArgumentException("Order not found");
+            }
+
+            return existing;
         }
 
+        // Never trust customerId supplied in the request body.
+        order.setCustomerId(customerId);
         order.setIdempotencyKey(idempotencyKey);
         order.setStatus(OrderStatus.PLACED);
 
         return orderRepository.save(order);
     }
 
+    @Transactional(readOnly = true)
+    public CustomerOrder getOrderById(
+            UUID id, String customerId) {
+
+        return orderRepository.findByIdAndCustomerId(id, customerId)
+                .orElseThrow(() ->
+                        new IllegalArgumentException("Order not found"));
+    }
+
+    @Transactional(readOnly = true)
+    public List<CustomerOrder> getCustomerOrders(String customerId) {
+        return orderRepository.findByCustomerId(customerId);
+    }
+
+    // Internal lookup for trusted backend services.
     @Transactional(readOnly = true)
     public CustomerOrder getOrderById(UUID id) {
         return orderRepository.findById(id)
