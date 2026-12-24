@@ -6,6 +6,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.bind.annotation.*;
 
+import org.springframework.transaction.annotation.Transactional;
+
 import tomato_live.auth.JwtService;
 import tomato_live.rider.entity.Rider;
 import tomato_live.rider.repository.RiderRepository;
@@ -43,6 +45,7 @@ public class EvaluationController {
 
     @PostMapping("/actors")
     @ResponseStatus(HttpStatus.CREATED)
+    @Transactional
     public ActorsResponse createActors(@RequestBody ActorsRequest request) {
 
         if (!evaluationEnabled) {
@@ -72,12 +75,13 @@ public class EvaluationController {
             throw new IllegalArgumentException("Invalid actor configuration");
         }
 
-        List<Actor> riders = new ArrayList<>();
+        List<RiderActor> riders = new ArrayList<>();
         List<Actor> restaurants = new ArrayList<>();
         List<Actor> customers = new ArrayList<>();
 
         for (int i = 0; i < request.riders(); i++) {
             AppUser user = createUser(Role.RIDER);
+
             Rider rider = new Rider();
             rider.setUserId(user.getId());
             rider.setCapacity(capacity);
@@ -88,10 +92,13 @@ public class EvaluationController {
 
             rider = riderRepository.save(rider);
 
-            riders.add(new Actor(
+            String token = jwtService.generateToken(
+                    user.getId(), user.getEmail(), user.getRole().name());
+
+            riders.add(new RiderActor(
                     rider.getId().toString(),
-                    jwtService.generateToken(
-                            user.getId(), user.getEmail(), user.getRole().name())
+                    token,
+                    capacity
             ));
         }
 
@@ -138,10 +145,12 @@ public class EvaluationController {
 
     public record Near(double lat, double lng) {}
 
+    public record RiderActor(String id, String token, int capacity) {}
+
     public record Actor(String id, String token) {}
 
     public record ActorsResponse(
-            List<Actor> riders,
+            List<RiderActor> riders,
             List<Actor> restaurants,
             List<Actor> customers
     ) {}
