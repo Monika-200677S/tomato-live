@@ -3,11 +3,14 @@ package tomato_live.order.service;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
 import tomato_live.order.entity.CustomerOrder;
 import tomato_live.order.entity.OrderStatus;
 import tomato_live.order.repository.OrderRepository;
 import tomato_live.dispatch.service.DispatchService;
 import tomato_live.tracking.service.TrackingService;
+import tomato_live.rider.entity.Rider;
+import tomato_live.rider.repository.RiderRepository;
 
 import java.util.List;
 import java.util.UUID;
@@ -18,14 +21,18 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final DispatchService dispatchService;
     private final TrackingService trackingService;
+    private final RiderRepository riderRepository;
 
     public OrderService(
             OrderRepository orderRepository,
             DispatchService dispatchService,
-            TrackingService trackingService) {
+            TrackingService trackingService,
+            RiderRepository riderRepository) {
+
         this.orderRepository = orderRepository;
         this.dispatchService = dispatchService;
         this.trackingService = trackingService;
+        this.riderRepository = riderRepository;
     }
 
     @Transactional
@@ -40,7 +47,8 @@ public class OrderService {
         }
 
         if (customerId == null || customerId.isBlank()) {
-            throw new IllegalArgumentException("Customer identity is required");
+            throw new IllegalArgumentException(
+                    "Customer identity is required");
         }
 
         var existingOrder =
@@ -56,7 +64,6 @@ public class OrderService {
             return existing;
         }
 
-        // Never trust customerId supplied in the request body.
         order.setCustomerId(customerId);
         order.setIdempotencyKey(idempotencyKey);
         order.setStatus(OrderStatus.PLACED);
@@ -65,9 +72,7 @@ public class OrderService {
     }
 
     @Transactional(readOnly = true)
-    public CustomerOrder getOrderById(
-            UUID id, String customerId) {
-
+    public CustomerOrder getOrderById(UUID id, String customerId) {
         return orderRepository.findByIdAndCustomerId(id, customerId)
                 .orElseThrow(() ->
                         new IllegalArgumentException("Order not found"));
@@ -78,7 +83,6 @@ public class OrderService {
         return orderRepository.findByCustomerId(customerId);
     }
 
-    // Internal lookup for trusted backend services.
     @Transactional(readOnly = true)
     public CustomerOrder getOrderById(UUID id) {
         return orderRepository.findById(id)
@@ -92,8 +96,7 @@ public class OrderService {
     }
 
     @Transactional
-    public CustomerOrder updateStatus(
-            UUID id, OrderStatus newStatus) {
+    public CustomerOrder updateStatus(UUID id, OrderStatus newStatus) {
 
         CustomerOrder order = orderRepository.findByIdForUpdate(id)
                 .orElseThrow(() ->
@@ -122,6 +125,7 @@ public class OrderService {
         order.setStatus(newStatus);
 
         if (newStatus == OrderStatus.READY) {
+
             if (order.getRestaurantLat() == null
                     || order.getRestaurantLng() == null) {
                 throw new IllegalStateException(
@@ -135,10 +139,45 @@ public class OrderService {
             );
         }
 
+        // Release rider capacity when delivery completes or
+        // an already-assigned order is cancelled.
+        if (newStatus == OrderStatus.DELIVERED
+                || newStatus == OrderStatus.CANCELLED) {
+
+            releaseRiderCapacity(order);
+        }
+
         CustomerOrder savedOrder = orderRepository.save(order);
 
         trackingService.publishOrderUpdate(id);
 
         return savedOrder;
+    }
+
+    private void releaseRiderCapacity(CustomerOrder order) {
+
+        if (order.getRiderId() == null
+                || order.getRiderId().isBlank()) {
+            return;
+        }
+
+        UUID riderId = UUID.fromString(order.getRiderId());
+
+        Rider rider = riderRepository.findByIdForUpdate(riderId)
+                .orElse(null);
+
+        if (rider == null) {
+            return;
+        }
+
+        if (rider.getActiveOrders() > 0) {
+            rider.setActiveOrders(rider.getActiveOrders() - 1);
+        }
+
+        if (rider.getActiveOrders() < rider.getCapacity()) {
+            rider.setAvailable(true);
+        }
+
+        riderRepository.save(rider);
     }
 }

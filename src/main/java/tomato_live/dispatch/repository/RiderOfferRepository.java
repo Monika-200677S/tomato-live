@@ -1,3 +1,4 @@
+
 package tomato_live.dispatch.repository;
 
 import jakarta.persistence.LockModeType;
@@ -21,11 +22,23 @@ public interface RiderOfferRepository
             OfferStatus status
     );
 
+    Optional<RiderOffer> findByIdAndRiderId(
+            UUID id,
+            UUID riderId
+    );
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT o FROM RiderOffer o WHERE o.id = :id AND o.riderId = :riderId")
-    Optional<RiderOffer> findByIdAndRiderId(
+    Optional<RiderOffer> findByIdAndRiderIdForUpdate(
             @Param("id") UUID id,
             @Param("riderId") UUID riderId
+    );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT o FROM RiderOffer o WHERE o.orderId = :orderId AND o.status = :status")
+    List<RiderOffer> findByOrderIdAndStatusForUpdate(
+            @Param("orderId") UUID orderId,
+            @Param("status") OfferStatus status
     );
 
     List<RiderOffer> findByStatusAndExpiresAtBefore(
