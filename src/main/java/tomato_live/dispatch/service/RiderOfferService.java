@@ -46,6 +46,16 @@ public class RiderOfferService {
                     "Order is not available for dispatch");
         }
 
+        // Prevent multiple pending offers for the same order.
+        List<RiderOffer> pendingOffers =
+                offerRepository.findByOrderIdAndStatusForUpdate(
+                        orderId, OfferStatus.PENDING);
+
+        if (!pendingOffers.isEmpty()) {
+            throw new IllegalStateException(
+                    "Order already has a pending rider offer");
+        }
+
         Rider rider = riderRepository.findByIdForUpdate(riderId)
                 .orElseThrow(() ->
                         new IllegalArgumentException("Rider not found"));
