@@ -1,3 +1,4 @@
+
 package tomato_live.rider.repository;
 
 import jakarta.persistence.LockModeType;
@@ -11,6 +12,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface RiderRepository extends JpaRepository<Rider, UUID> {
+
+    Optional<Rider> findByUserId(UUID userId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM Rider r WHERE r.id = :id")
