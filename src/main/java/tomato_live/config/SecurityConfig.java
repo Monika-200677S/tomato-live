@@ -57,14 +57,15 @@ public class SecurityConfig {
                                 "/api/auth/login",
                                 "/docs",
                                 "/docs/**",
-                                "/v3/api-docs/**"
+                                "/v3/api-docs/**",
+                                "/api/eval/**"
                         ).permitAll()
 
                         .requestMatchers(
                                 HttpMethod.OPTIONS, "/**"
                         ).permitAll()
 
-                        // Payment webhook uses its own HMAC signature
+                        // Payment webhook verifies its own HMAC signature
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/payments/webhook"
