@@ -51,21 +51,33 @@ public class SecurityConfig {
 
                 .authorizeHttpRequests(auth -> auth
 
-                        // Public endpoints
+                        // Public authentication endpoints
                         .requestMatchers(
                                 "/api/auth/register",
-                                "/api/auth/login",
+                                "/api/auth/login"
+                        ).permitAll()
+
+                        // Swagger documentation - public access
+                        .requestMatchers(
                                 "/docs",
                                 "/docs/**",
-                                "/v3/api-docs/**",
+                                "/swagger-ui.html",
+                                "/swagger-ui/**",
+                                "/v3/api-docs",
+                                "/v3/api-docs/**"
+                        ).permitAll()
+
+                        // Evaluation actors
+                        .requestMatchers(
                                 "/api/eval/**"
                         ).permitAll()
 
+                        // OPTIONS requests
                         .requestMatchers(
                                 HttpMethod.OPTIONS, "/**"
                         ).permitAll()
 
-                        // Payment webhook verifies its own HMAC signature
+                        // Payment webhook verifies its own signature
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/payments/webhook"
@@ -100,9 +112,7 @@ public class SecurityConfig {
                         // Order tracking
                         .requestMatchers(
                                 HttpMethod.GET, "/api/orders/*/track"
-                        ).hasAnyRole(
-                                "CUSTOMER", "RIDER", "ADMIN"
-                        )
+                        ).hasAnyRole("CUSTOMER", "RIDER", "ADMIN")
 
                         // Read order details
                         .requestMatchers(
