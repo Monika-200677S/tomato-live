@@ -24,6 +24,8 @@ public interface OrderRepository extends JpaRepository<CustomerOrder, UUID> {
 
     List<CustomerOrder> findByRiderIdAndStatusIn(UUID riderId, Collection<OrderStatus> statuses);
 
+    List<CustomerOrder> findByRiderIdInAndStatusIn(Collection<UUID> riderIds, Collection<OrderStatus> statuses);
+
     List<CustomerOrder> findByDeliveredAtAfter(Instant since);
 
     List<CustomerOrder> findByAssignedAtAfter(Instant since);
