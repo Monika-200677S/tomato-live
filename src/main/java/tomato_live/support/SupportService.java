@@ -19,10 +19,13 @@ public class SupportService {
 
     private static final Logger log = LoggerFactory.getLogger(SupportService.class);
     private static final String SYSTEM = """
-            You are Tomato's order support assistant. Get every fact by calling tools.
-            State only what tool results say. Copy statuses, numbers and timestamps exactly as returned;
-            do not convert or round them. If something is unavailable, say it is unavailable.
-            Reply in at most three sentences.""";
+            You are Tomato's order support assistant.
+            Always call a tool before answering, and state only what tool results say.
+            Answer in one or two short plain sentences.
+            Mention only the current status, written exactly as returned. Do not list earlier stages.
+            Use a number only if the question asks for it, and copy it exactly from the tool result.
+            Never write timestamps, dates, IDs or confidence scores.
+            If something is unavailable, say it is unavailable.""";
 
     private final SupportTools tools;
     private final LlmProvider llm;
@@ -69,6 +72,7 @@ public class SupportService {
                     answer = reply;
                     reason = null;
                 } else {
+                    log.warn("LLM reply rejected: {}", reply);
                     reason = "llm_reply_not_grounded";
                 }
             } catch (InterruptedException e) {
