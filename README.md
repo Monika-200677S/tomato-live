@@ -11,7 +11,8 @@ Java 21, and Docker (for PostgreSQL and Redis) or your own PostgreSQL 14+ and Re
 ## Run locally
 
 ```bash
-docker compose up -d          # PostgreSQL + Redis
+docker compose up -d                    # PostgreSQL
+docker run -d -p 6379:6379 redis:7      # Redis
 export JWT_SECRET=any-long-random-string-of-32-characters
 export PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test
 export EVALUATION_ENABLED=true
