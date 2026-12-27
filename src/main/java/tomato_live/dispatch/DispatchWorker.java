@@ -23,6 +23,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -98,6 +99,16 @@ public class DispatchWorker {
             return;
         }
         lastSweep = System.currentTimeMillis();
+        try {
+            drain();
+        } catch (RuntimeException e) {
+            // A database error must not lose the wake-up, or queued jobs wait for the next sweep.
+            hasWork.set(true);
+            log.warn("Dispatch queue could not be read: {}", e.getMessage());
+        }
+    }
+
+    private void drain() {
         for (UUID orderId : jobs.due(Instant.now(), Limit.of(200))) {
             try {
                 dispatch(orderId);
@@ -120,9 +131,7 @@ public class DispatchWorker {
      * Negative when the rider can batch this order with one they have not picked up yet,
      * positive when a second order would delay the first.
      */
-    private double batchingCost(UUID riderId, CustomerOrder next) {
-        List<CustomerOrder> carrying = orders.findByRiderIdAndStatusIn(
-                riderId, List.of(OrderStatus.READY, OrderStatus.PICKED_UP));
+    private double batchingCost(List<CustomerOrder> carrying, CustomerOrder next) {
         if (carrying.isEmpty()) {
             return 0;
         }
@@ -172,11 +181,18 @@ public class DispatchWorker {
 
         record Candidate(UUID riderId, double score) {}
         List<Candidate> candidates = new ArrayList<>();
-        for (LocationStore.Nearby near : locations.nearest(order.restaurantPoint(), radius, 200)) {
-            if (recentlyAsked.contains(near.riderId())) {
-                continue;
-            }
-            candidates.add(new Candidate(near.riderId(), near.km() + batchingCost(near.riderId(), order)));
+        List<LocationStore.Nearby> nearby = locations.nearest(order.restaurantPoint(), radius, 200).stream()
+                .filter(n -> !recentlyAsked.contains(n.riderId()))
+                .toList();
+        // One query for every candidate's current orders, not one query per rider.
+        Map<UUID, List<CustomerOrder>> carried = nearby.isEmpty() ? Map.of()
+                : orders.findByRiderIdInAndStatusIn(
+                        nearby.stream().map(LocationStore.Nearby::riderId).toList(),
+                        List.of(OrderStatus.READY, OrderStatus.PICKED_UP))
+                .stream().collect(Collectors.groupingBy(CustomerOrder::getRiderId));
+        for (LocationStore.Nearby near : nearby) {
+            List<CustomerOrder> carrying = carried.getOrDefault(near.riderId(), List.of());
+            candidates.add(new Candidate(near.riderId(), near.km() + batchingCost(carrying, order)));
         }
         candidates.sort(Comparator.comparingDouble(Candidate::score));
 
@@ -195,6 +211,9 @@ public class DispatchWorker {
             job.runAt(offer.getExpiresAt());
             return;
         }
-        job.runAt(Instant.now().plusSeconds(RETRY_SECONDS));
+        // Orders nobody could take for 5 minutes retry slowly, so they do not crowd out new ones.
+        boolean abandoned = order.getReadyAt() != null
+                && order.getReadyAt().isBefore(Instant.now().minusSeconds(300));
+        job.runAt(Instant.now().plusSeconds(abandoned ? 30 : RETRY_SECONDS));
     }
 }
