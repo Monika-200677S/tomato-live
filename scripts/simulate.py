@@ -100,7 +100,8 @@ def ride(rider, start):
 
 
 def place(i, restaurants, customers):
-    time.sleep(i * args.seconds / max(args.orders, 1))
+    # Wait until this order's slot, so orders really arrive within --seconds.
+    time.sleep(max(0, started + i * args.seconds / max(args.orders, 1) - time.time()))
     restaurant = random.choice(restaurants)
     customer = random.choice(customers)
     status, order = call("POST", "/api/orders", customer["token"],
