@@ -25,7 +25,7 @@ All settings are listed in [.env.example](.env.example).
 ## Test
 
 ```bash
-./mvnw verify                                   # needs the compose services running
+./mvnw verify                                   # needs PostgreSQL and Redis running
 ```
 
 ### Load simulator
@@ -160,5 +160,5 @@ Flyway, in `src/main/resources/db/migration`. The upgrade from the first version
 
 ## AI usage log
 
-- 25-26 Dec: Claude (Anthropic) reviewed my first version and rewrote most of the backend: queue-based dispatch, Redis GEO, payment and tracking changes, AI support tools, migrations, tests, simulator, deployment files and documentation.
-- Add other tools you used (for example Cursor or Copilot) here.
+- I built the first version of the project.
+- Claude (Anthropic), 25-27 Dec: reviewed it and rewrote most of the backend (dispatch, Redis GEO, payments, tracking, AI support, tests and docs). I deployed it.
