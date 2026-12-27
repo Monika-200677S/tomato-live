@@ -20,10 +20,12 @@ public class RiderAccess {
     }
 
     public void check(UUID riderId, AuthUser me) {
-        UUID owner = owners.computeIfAbsent(riderId,
-                id -> riders.findById(id).map(Rider::getUserId).orElse(null));
+        UUID owner = owners.get(riderId);
         if (owner == null) {
-            throw ApiException.notFound("Rider");
+            // Query outside the map: a database call inside computeIfAbsent pins the carrier thread.
+            owner = riders.findById(riderId).map(Rider::getUserId)
+                    .orElseThrow(() -> ApiException.notFound("Rider"));
+            owners.put(riderId, owner);
         }
         if (!me.isAdmin() && !owner.equals(me.id())) {
             throw ApiException.forbidden("This is not your rider profile");
