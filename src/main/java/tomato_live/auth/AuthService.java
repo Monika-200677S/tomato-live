@@ -1,96 +1,72 @@
-
 package tomato_live.auth;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tomato_live.common.ApiException;
+import tomato_live.common.Geo;
+import tomato_live.rider.Rider;
+import tomato_live.rider.RiderRepository;
+import tomato_live.user.AppUser;
+import tomato_live.user.Role;
+import tomato_live.user.UserRepository;
 
-import tomato_live.auth.dto.AuthResponse;
-import tomato_live.auth.dto.LoginRequest;
-import tomato_live.auth.dto.RegisterRequest;
-import tomato_live.user.entity.AppUser;
-import tomato_live.user.entity.Role;
-import tomato_live.user.repository.UserRepository;
+import java.util.Locale;
+import java.util.UUID;
 
 @Service
 public class AuthService {
 
-    private final UserRepository userRepository;
-    private final PasswordEncoder passwordEncoder;
-    private final JwtService jwtService;
+    private final UserRepository users;
+    private final RiderRepository riders;
+    private final PasswordEncoder encoder;
+    private final JwtService jwt;
 
-    public AuthService(
-            UserRepository userRepository,
-            PasswordEncoder passwordEncoder,
-            JwtService jwtService) {
-
-        this.userRepository = userRepository;
-        this.passwordEncoder = passwordEncoder;
-        this.jwtService = jwtService;
+    public AuthService(UserRepository users, RiderRepository riders,
+                       PasswordEncoder encoder, JwtService jwt) {
+        this.users = users;
+        this.riders = riders;
+        this.encoder = encoder;
+        this.jwt = jwt;
     }
 
+    public record AuthResult(String token, String tokenType, UUID userId, String role, UUID riderId) {}
+
     @Transactional
-    public AuthResponse register(RegisterRequest request) {
-
-        if (userRepository.existsByEmail(request.email())) {
-            throw new IllegalArgumentException("Email already registered");
+    public AuthResult register(String email, String password, Role role, Geo.Point location) {
+        Role wanted = role == null ? Role.CUSTOMER : role;
+        if (wanted == Role.ADMIN) {
+            throw ApiException.forbidden("Admin accounts cannot be self-registered");
         }
-
-        if (request.role() != null && request.role() != Role.CUSTOMER) {
-            throw new IllegalArgumentException(
-                    "Public registration is allowed for customers only"
-            );
+        if (wanted == Role.RESTAURANT && location == null) {
+            throw ApiException.badRequest("Restaurants must send lat and lng");
         }
-
-        AppUser user = new AppUser();
-        user.setEmail(request.email());
-        user.setPassword(passwordEncoder.encode(request.password()));
-        user.setRole(Role.CUSTOMER);
-
-        AppUser savedUser = userRepository.save(user);
-
-        String token = jwtService.generateToken(
-                savedUser.getId(),
-                savedUser.getEmail(),
-                savedUser.getRole().name()
-        );
-
-        return new AuthResponse(
-                token,
-                "Bearer",
-                savedUser.getEmail(),
-                savedUser.getRole().name()
-        );
+        String normalized = email.toLowerCase(Locale.ROOT);
+        if (users.existsByEmail(normalized)) {
+            throw ApiException.conflict("EMAIL_TAKEN", "Email already registered");
+        }
+        AppUser user = new AppUser(normalized, encoder.encode(password), wanted);
+        if (wanted == Role.RESTAURANT) {
+            user.setLocation(location.lat(), location.lng());
+        }
+        users.save(user);
+        UUID riderId = wanted == Role.RIDER ? riders.save(new Rider(user.getId(), 2)).getId() : null;
+        return result(user, riderId);
     }
 
     @Transactional(readOnly = true)
-    public AuthResponse login(LoginRequest request) {
+    public AuthResult login(String email, String password) {
+        AppUser user = users.findByEmail(email.toLowerCase(Locale.ROOT))
+                .filter(u -> encoder.matches(password, u.getPassword()))
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED,
+                        "INVALID_CREDENTIALS", "Invalid email or password"));
+        UUID riderId = riders.findByUserId(user.getId()).map(Rider::getId).orElse(null);
+        return result(user, riderId);
+    }
 
-        AppUser user = userRepository.findByEmail(request.email())
-                .orElseThrow(() ->
-                        new IllegalArgumentException("Invalid email or password")
-                );
-
-        if (!passwordEncoder.matches(
-                request.password(),
-                user.getPassword())) {
-
-            throw new IllegalArgumentException(
-                    "Invalid email or password"
-            );
-        }
-
-        String token = jwtService.generateToken(
-                user.getId(),
-                user.getEmail(),
-                user.getRole().name()
-        );
-
-        return new AuthResponse(
-                token,
-                "Bearer",
-                user.getEmail(),
-                user.getRole().name()
-        );
+    private AuthResult result(AppUser user, UUID riderId) {
+        return new AuthResult(jwt.generateToken(user), "Bearer", user.getId(),
+                user.getRole().name(), riderId);
     }
 }

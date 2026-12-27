@@ -1,0 +1,44 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: tomato_live
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - run: mvn -B clean verify
+      - name: Load test (300 orders in 2 minutes, 100 riders)
+        env:
+          DB_URL: jdbc:postgresql://localhost:5432/tomato_live
+          DB_PASSWORD: postgres
+          JWT_SECRET: ci-only-secret-ci-only-secret-12345
+          PAYMENT_WEBHOOK_SECRET: whsec_aiopen_r2_test
+          EVALUATION_ENABLED: "true"
+        run: |
+          java -jar target/*.jar > app.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf localhost:8080/health/ready && break; sleep 2; done
+          python3 scripts/simulate.py --eval --report load-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results
+          path: |
+            load-report.json
+            app.log
+            target/surefire-reports

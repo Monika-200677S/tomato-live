@@ -1,207 +1,163 @@
-# Tomato Live
-### Order Dispatch and Real-Time Tracking Backend
+# Tomato Live: order dispatch and live tracking backend
 
-A Spring Boot backend for food delivery operations, designed around order lifecycle management, rider dispatch, payment webhook processing, and live delivery tracking.
+A food delivery backend: order lifecycle with idempotency, queue-driven rider dispatch, live SSE tracking with ETA, signed payment webhooks and a tool-calling support assistant.
 
-## Project Overview
+Java 21, Spring Boot 4, PostgreSQL 16 (Flyway), Redis 7 (GEO, pub/sub), SSE. Design: [ARCHITECTURE.md](ARCHITECTURE.md). OpenAPI UI: `/docs`.
 
-Tomato Live provides REST APIs for managing food delivery orders and coordinating riders. It includes JWT-based authentication, role-based authorization, order state management, rider offers, payment webhook verification, and customer support endpoints.
+## Prerequisites
 
-## Technology Stack
+Java 21, and Docker (for PostgreSQL and Redis) or your own PostgreSQL 14+ and Redis 6.2+. Maven comes with the wrapper.
 
-- Java 27
-- Spring Boot 4
-- Spring Security and JWT
-- Spring Data JPA / Hibernate
-- PostgreSQL
-- Server-Sent Events (SSE) for live tracking
-- Maven
-- OpenAPI / Swagger documentation
-
-## Core Features
-
-- JWT authentication and role-based access.
-- Customer order creation with idempotency keys.
-- Order lifecycle and status transition validation.
-- Rider location updates and availability tracking.
-- Nearest-rider selection and rider offers.
-- Offer expiry and retry processing.
-- Payment webhook signature verification.
-- Database-backed customer support responses.
-- Real-time order tracking using SSE.
-- Evaluation actor generation endpoint.
-- Consistent API error responses.
-
-## User Roles
-
-| Role | Access |
-|---|---|
-| CUSTOMER | Create and view own orders; customer support |
-| RESTAURANT | Restaurant-related order operations |
-| RIDER | Update own location and manage rider offers |
-| ADMIN | Administrative access |
-
-## API Endpoints
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| POST | `/api/auth/register` | Register user |
-| POST | `/api/auth/login` | Authenticate user |
-| POST | `/api/orders` | Create order |
-| GET | `/api/orders` | Get customer orders |
-| GET | `/api/orders/{id}` | Get order details |
-| POST | `/api/orders/{id}/status` | Update order status |
-| POST | `/api/riders` | Create rider profile |
-| POST | `/api/riders/{id}/location` | Update rider location |
-| GET | `/api/riders/{id}/offers` | Get pending rider offers |
-| POST | `/api/riders/{id}/offers/{offerId}/accept` | Accept rider offer |
-| GET | `/api/orders/{id}/track` | Subscribe to live tracking |
-| POST | `/api/payments/webhook` | Process payment webhook |
-| POST | `/api/support/ask` | Ask order-related support questions |
-| POST | `/api/eval/actors` | Generate evaluation actors |
-
-## Order Lifecycle
-
-The supported order status flow is:
-
-`PLACED → ACCEPTED → READY → PICKED_UP → DELIVERED`
-
-Cancellation is supported for eligible non-terminal orders.
-
-Order creation requires an `Idempotency-Key` header to prevent duplicate requests.
-
-## Authentication
-
-Protected endpoints require a JWT access token:
-
-`Authorization: Bearer YOUR_JWT_TOKEN`
-
-Available roles:
-
-- CUSTOMER
-- RESTAURANT
-- RIDER
-- ADMIN
-
-## Payment Webhook
-
-The payment webhook verifies an HMAC-SHA256 signature using the configured webhook secret.
-
-Required header format:
-
-`X-Signature: t=<timestamp>,v1=<signature>`
-
-The webhook validates the signature and timestamp, checks the payment amount, and records processed event IDs to support idempotent processing.
-
-## Evaluation Actor Setup
-
-The evaluation endpoint is controlled by:
-
-`EVALUATION_ENABLED=true`
-
-Example request:
-
-```json
-{
-  "riders": 2,
-  "restaurants": 1,
-  "customers": 2,
-  "near": {
-    "lat": 19.076,
-    "lng": 72.8777
-  },
-  "rider_capacity": 2
-}
-```
-
-Endpoint:
-
-`POST /api/eval/actors`
-
-The response contains generated actor IDs and JWT tokens. Rider actors also include their capacity.
-
-Keep generated tokens private.
-
-## Local Setup
-
-### Prerequisites
-
-- Java 27
-- PostgreSQL
-- Maven (or the included Maven wrapper)
-
-### 1. Clone the repository
+## Run locally
 
 ```bash
-git clone https://github.com/Monika-200677S/tomato-live.git
-cd tomato-live
+docker compose up -d          # PostgreSQL + Redis
+export JWT_SECRET=any-long-random-string-of-32-characters
+export PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test
+export EVALUATION_ENABLED=true
+export DEMO_PASSWORD=TomatoDemo@2026
+./mvnw spring-boot:run        # Windows: use $env:NAME="value" and .\mvnw.cmd
 ```
 
-### 2. Create the PostgreSQL database
+All settings are listed in [.env.example](.env.example).
 
-```sql
-CREATE DATABASE tomato_live;
+## Test
+
+```bash
+./mvnw verify                                   # needs the compose services running
 ```
 
-### 3. Configure environment variables
+### Load simulator
 
-Set these variables before starting the application:
+Needs a running server with `EVALUATION_ENABLED=true`.
 
-- `DB_PASSWORD` — PostgreSQL password
-- `JWT_SECRET` — Base64-encoded secret key
-- `PAYMENT_WEBHOOK_SECRET` — payment webhook signing secret
-- `EVALUATION_ENABLED` — set to `true` when evaluation actors are required
-
-Do not commit passwords, JWT secrets, or webhook secrets to GitHub.
-
-### 4. Run tests
-
-Windows PowerShell:
-
-```powershell
-$env:JWT_SECRET = [Convert]::ToBase64String((1..32 | ForEach-Object { Get-Random -Maximum 256 }))
-.\mvnw.cmd test
+```bash
+python3 scripts/simulate.py --base http://localhost:8080            # 100 riders, 200 orders
+python3 scripts/simulate.py --base http://localhost:8080 --eval --report load.json   # 300 orders in 2 minutes
 ```
 
-### 5. Start the application
+It reports created, assigned and delivered orders, dispatch and API latency (p50/p95), failed requests, duplicate assignments and capacity violations. It exits non-zero on any failure. GitHub Actions runs the tests and the 300-order profile on every push.
 
-```powershell
-.\mvnw.cmd spring-boot:run
+## Test logins
+
+Created at startup when `DEMO_PASSWORD` is set (password `TomatoDemo@2026` on the deployment):
+
+`customer@demo.tomatolive.test`, `restaurant@demo.tomatolive.test`, `rider@demo.tomatolive.test`, `admin@demo.tomatolive.test`
+
+## API
+
+| Method | Path | Who |
+|---|---|---|
+| POST | `/api/auth/register`, `/api/auth/login` | public |
+| POST | `/api/orders` (`Idempotency-Key`) | customer |
+| GET | `/api/orders`, `/api/orders/:id` | people on the order |
+| POST | `/api/orders/:id/status` | restaurant, assigned rider, customer (cancel), admin |
+| POST | `/api/riders/:id/location` | that rider |
+| GET | `/api/riders/:id/offers` | that rider |
+| POST | `/api/riders/:id/offers/:offerId/accept` | that rider |
+| GET | `/api/orders/:id/track` (SSE) | people on the order |
+| POST | `/api/payments/webhook` | signed |
+| POST | `/api/support/ask` | customer, admin |
+| GET | `/api/ops/delays` | admin |
+| GET | `/api/orders/:id/delay` | people on the order |
+| POST | `/api/riders` | rider (create own profile) |
+| POST | `/api/riders/:id/orders/:orderId/status` | assigned rider |
+| GET | `/health`, `/health/ready` | public |
+| POST | `/api/eval/actors` | only if `EVALUATION_ENABLED=true` |
+
+### Request examples
+
+```json
+POST /api/orders
+{"restaurant_id": "<uuid>", "total": 450, "drop": {"lat": 19.08, "lng": 72.88}}
+
+POST /api/riders/:id/location
+{"lat": 19.076, "lng": 72.877}
+
+POST /api/orders/:id/status
+{"status": "READY"}
+
+POST /api/support/ask
+{"order_id": "<uuid>", "question": "why is it late?"}
 ```
 
-The application runs on:
+A successful payment webhook marks the order paid and moves it to ACCEPTED. An unpaid order cannot be accepted.
 
-`http://localhost:8080`
+### Payment webhook signature
 
-## API Documentation
+```bash
+BODY='{"id":"evt-1","type":"payment.succeeded","data":{"order_id":"<uuid>","amount":450}}'
+T=$(date +%s)
+SIG=$(printf '%s.%s' "$T" "$BODY" | openssl dgst -sha256 -hmac "$PAYMENT_WEBHOOK_SECRET" -r | cut -d' ' -f1)
+curl -X POST localhost:8080/api/payments/webhook -H "X-Signature: t=$T,v1=$SIG" -H 'Content-Type: application/json' -d "$BODY"
+```
 
-OpenAPI / Swagger documentation:
+Timestamps older than 5 minutes are rejected. A repeated event id returns `{"status":"duplicate"}` and changes nothing.
 
-`http://localhost:8080/docs`
+### Evaluation hook
 
-## Current Engineering Notes
+`POST /api/eval/actors` exists only when `EVALUATION_ENABLED=true` (default `false`, returns 404).
 
-The current implementation uses PostgreSQL-backed rider location records and an in-memory SSE connection registry. Dispatch currently calculates rider distance using geographic distance calculations.
+### Live tracking
 
-Redis GEO-based location indexing, distributed real-time event delivery, large-scale load simulation, and comprehensive dispatch race-condition integration tests remain areas for further development.
+`GET /api/orders/:id/track` sends `order-update` events with status, rider position, `etaMinutes` and `etaAt`. Send the JWT as a Bearer header, or `?token=` for a browser `EventSource`.
 
-Customer support currently uses database-backed order information and rule-based question classification; it is not yet a full LLM tool-calling integration.
+### Errors
 
-## Security Notes
+Every error has the same shape: `{"timestamp","status","code","message","path"}`.
 
-- Passwords are stored using BCrypt hashing.
-- JWT authentication protects private APIs.
-- Role-based authorization restricts endpoint access.
-- Payment webhook signatures are verified.
-- Customer order access is restricted by ownership.
-- Secrets must be configured through environment variables.
+## AI support: how tool calling works
 
-## Repository
+`POST /api/support/ask` with `{"question": "...", "order_id": "<optional>"}`.
 
-GitHub: https://github.com/Monika-200677S/tomato-live
+1. The server loads the order for the caller (ownership check).
+2. The model receives the question and an allowlist of tools, and asks for the ones it needs.
+3. The server authorizes and runs each call, and returns the result to the model.
+4. The reply is checked: no different status, no number that is not in a tool result, no false "delivered". Otherwise it is discarded. This check is a safety net, not a proof.
 
----
+Tools: `get_order_details`, `get_rider_location`, `calculate_order_eta`, `get_order_event_history`, `classify_delivery_delay`, and for admins `get_operations_delay_summary`.
 
-**Project:** Tomato Live  
-**Category:** Backend Engineering  
-**Focus:** Order Dispatch, Rider Coordination, Payment Processing and Real-Time Tracking
+The response has `source` = `LLM` or `FALLBACK` (with `fallback_reason`), and every `tool_calls` entry with its result.
+
+| Variable | Meaning |
+|---|---|
+| `LLM_PROVIDER` | `openai` (any OpenAI-compatible API) or `none` |
+| `LLM_API_URL` | full chat completions URL |
+| `LLM_API_KEY`, `LLM_MODEL` | key and a model that supports tool calling |
+| `LLM_TIMEOUT_SECONDS` | per call, default 8 |
+
+Another vendor API can be added by implementing `LlmProvider`.
+
+## Deployment (Render + Neon)
+
+1. Push to a public GitHub repository and wait for the Actions run to pass.
+2. Create a PostgreSQL database on Neon. Note host, database, user and password.
+3. In Render choose New, Blueprint, and select the repository (`render.yaml` adds the web service and Redis-compatible store).
+4. Set `DB_URL` (`jdbc:postgresql://HOST/DB?sslmode=require`), `DB_USERNAME`, `DB_PASSWORD`, `DEMO_PASSWORD` and the `LLM_*` variables.
+5. Check `/health/ready` and `/docs`.
+
+Free Render services sleep after 15 minutes without traffic and have 0.1 CPU. Ping `/health` with an uptime monitor, and use a larger instance if the load test is slow.
+
+## Database migrations
+
+Flyway, in `src/main/resources/db/migration`. The upgrade from the first version is additive: old columns and rows are kept.
+
+## Feature status
+
+"Implemented" means the code exists. It counts as verified only when the GitHub Actions run for that commit is green.
+
+| Item | Automated check |
+|---|---|
+| M1 auth, roles | `TrackingAndSupportIT` (ownership, 403) |
+| M2 state machine, idempotency | `RulesTest`, `DispatchRaceIT` |
+| M3 locations, offline riders | `DispatchRaceIT` |
+| M4 dispatch, timeout, capacity, Redis failure | `DispatchRaceIT` |
+| M5 live tracking | `TrackingAndSupportIT` |
+| M6 payments | `RulesTest`, `DispatchRaceIT` |
+| M7 tools, fallback, delay categories | `SupportRulesTest`, `TrackingAndSupportIT` |
+| Batching, surge, rate limiting | no dedicated test |
+
+## AI usage log
+
+- 25-26 Dec: Claude (Anthropic) reviewed my first version and rewrote most of the backend: queue-based dispatch, Redis GEO, payment and tracking changes, AI support tools, migrations, tests, simulator, deployment files and documentation.
+- Add other tools you used (for example Cursor or Copilot) here.

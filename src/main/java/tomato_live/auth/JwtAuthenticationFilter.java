@@ -1,12 +1,9 @@
-
 package tomato_live.auth;
 
-import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -24,43 +21,26 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     }
 
     @Override
-    protected void doFilterInternal(
-            HttpServletRequest request,
-            HttpServletResponse response,
-            FilterChain filterChain
-    ) throws ServletException, IOException {
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
+                                    FilterChain chain) throws ServletException, IOException {
+        String header = request.getHeader("Authorization");
+        String token = header != null && header.startsWith("Bearer ") ? header.substring(7) : null;
 
-        String authHeader = request.getHeader("Authorization");
+        // Browser EventSource cannot send headers, so the track stream also accepts ?token=
+        if (token == null && request.getRequestURI().endsWith("/track")) {
+            token = request.getParameter("token");
+        }
 
-        if (authHeader != null && authHeader.startsWith("Bearer ")) {
-
-            String token = authHeader.substring(7);
-
+        if (token != null) {
             try {
-                Claims claims = jwtService.extractAllClaims(token);
-
-                String email = claims.get("email", String.class);
-                String role = claims.get("role", String.class);
-
-                if (email != null && role != null
-                        && SecurityContextHolder.getContext().getAuthentication() == null) {
-
-                    var authentication =
-                            new UsernamePasswordAuthenticationToken(
-                                    email,
-                                    null,
-                                    List.of(new SimpleGrantedAuthority("ROLE_" + role))
-                            );
-
-                    SecurityContextHolder.getContext()
-                            .setAuthentication(authentication);
-                }
-
-            } catch (Exception exception) {
+                AuthUser user = jwtService.parse(token);
+                SecurityContextHolder.getContext().setAuthentication(
+                        new UsernamePasswordAuthenticationToken(user, null,
+                                List.of(new SimpleGrantedAuthority("ROLE_" + user.role().name()))));
+            } catch (RuntimeException e) {
                 SecurityContextHolder.clearContext();
             }
         }
-
-        filterChain.doFilter(request, response);
+        chain.doFilter(request, response);
     }
 }
